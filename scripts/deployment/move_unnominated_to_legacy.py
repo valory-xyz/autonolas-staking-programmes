@@ -78,9 +78,14 @@ def get_abi(contract_address, chain_id):
     raise ValueError(data["result"])
 
 
+def to_address(w3, raw_account):
+    trimmed = w3.to_hex(raw_account)[2:].lstrip("0").zfill(40)
+    return w3.to_checksum_address("0x" + trimmed)
+
+
 def fetch_removed_nominees(w3):
     """Scan RemoveNominee events from VoteWeighting and return a set of
-    (checksumAddress, chainId) tuples."""
+    (checksumAddress, chainId) tuples, without the currently nominated ones."""
     abi = get_abi(VW_ADDRESS, 1)
 
     cur_latest_block = w3.eth.block_number
@@ -106,18 +111,20 @@ def fetch_removed_nominees(w3):
             entries += event.get_logs(fromBlock=first_block, toBlock=latest_block)
 
         for entry in entries:
-            raw_account = entry.args["account"]
-            chain_id = entry.args["chainId"]
-
-            hex_full = w3.to_hex(raw_account)
-            trimmed = hex_full[2:].lstrip("0").zfill(40)
-            checksum = w3.to_checksum_address("0x" + trimmed)
-            removed.add((checksum, chain_id))
+            removed.add((to_address(w3, entry.args["account"]), entry.args["chainId"]))
 
         first_block = latest_block + 1
 
         if i % 100 == 0:
             print(f"  Processed step {i}/{num_steps}")
+
+    # A nominee removed on the old contract can be nominated again on the live one
+    live_vw = w3.eth.contract(address=VW_ADDRESSES[-1], abi=abi)
+    live = {
+        (to_address(w3, account), chain_id)
+        for account, chain_id in live_vw.functions.getAllNominees().call()
+    }
+    removed -= live
 
     print(f"\nFound {len(removed)} unique removed nominees")
     return removed
