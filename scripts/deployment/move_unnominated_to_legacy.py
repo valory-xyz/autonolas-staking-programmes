@@ -43,6 +43,8 @@ BLOCK_STEP_SIZE = 10000
 
 # VoteWeighting contract on Ethereum mainnet
 VW_ADDRESS = "0x95418b46d5566D3d1ea62C12Aea91227E566c5c1"
+# Live VoteWeighting since 2026-12-16; past removals were not carried over, so both are scanned
+VW_ADDRESSES = [VW_ADDRESS, "0xe8748e2CE2a4621425499bd26Aa8EF95Cf0C0730"]
 VW_FIRST_NOMINEE_UPDATE_BLOCK = 21615532
 
 # Provider-name → chain-ID mapping for globals files that lack an explicit chainId
@@ -80,7 +82,6 @@ def fetch_removed_nominees(w3):
     """Scan RemoveNominee events from VoteWeighting and return a set of
     (checksumAddress, chainId) tuples."""
     abi = get_abi(VW_ADDRESS, 1)
-    vw_contract = w3.eth.contract(address=VW_ADDRESS, abi=abi)
 
     cur_latest_block = w3.eth.block_number
     num_steps = int(
@@ -99,9 +100,10 @@ def fetch_removed_nominees(w3):
     for i in range(num_steps):
         latest_block = min(first_block + BLOCK_STEP_SIZE, cur_latest_block)
 
-        entries = vw_contract.events.RemoveNominee.get_logs(
-            fromBlock=first_block, toBlock=latest_block
-        )
+        entries = []
+        for address in VW_ADDRESSES:
+            event = w3.eth.contract(address=address, abi=abi).events.RemoveNominee
+            entries += event.get_logs(fromBlock=first_block, toBlock=latest_block)
 
         for entry in entries:
             raw_account = entry.args["account"]
